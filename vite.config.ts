@@ -18,20 +18,20 @@ export default defineConfig({
         // Copy icons
         mkdirSync(resolve(__dirname, 'dist/icons'), { recursive: true });
         copyFileSync(
-          resolve(__dirname, 'extension/icons/icon-16.svg'),
-          resolve(__dirname, 'dist/icons/icon-16.svg')
+          resolve(__dirname, 'extension/icons/icon-16.png'),
+          resolve(__dirname, 'dist/icons/icon-16.png')
         );
         copyFileSync(
-          resolve(__dirname, 'extension/icons/icon-32.svg'),
-          resolve(__dirname, 'dist/icons/icon-32.svg')
+          resolve(__dirname, 'extension/icons/icon-32.png'),
+          resolve(__dirname, 'dist/icons/icon-32.png')
         );
         copyFileSync(
-          resolve(__dirname, 'extension/icons/icon-48.svg'),
-          resolve(__dirname, 'dist/icons/icon-48.svg')
+          resolve(__dirname, 'extension/icons/icon-48.png'),
+          resolve(__dirname, 'dist/icons/icon-48.png')
         );
         copyFileSync(
-          resolve(__dirname, 'extension/icons/icon-128.svg'),
-          resolve(__dirname, 'dist/icons/icon-128.svg')
+          resolve(__dirname, 'extension/icons/icon-128.png'),
+          resolve(__dirname, 'dist/icons/icon-128.png')
         );
       }
     }

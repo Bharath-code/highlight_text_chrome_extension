@@ -42,9 +42,61 @@ class HighlightTooltip {
   private shadowRoot: ShadowRoot | null = null;
   private currentSelection: Selection | null = null;
   private isVisible = false;
+  private isSaving = false;
+  private port: chrome.runtime.Port | null = null;
 
   constructor() {
     this.init();
+    this.establishConnection();
+  }
+
+  private establishConnection() {
+    try {
+      // Establish a connection to keep service worker alive
+      this.port = chrome.runtime.connect({ name: 'content-script' });
+      
+      this.port.onDisconnect.addListener(() => {
+        console.log('Port disconnected, attempting to reconnect...');
+        // Attempt to reconnect after a short delay
+        setTimeout(() => {
+          this.establishConnection();
+        }, 1000);
+      });
+    } catch (error) {
+      console.log('Failed to establish connection:', error);
+      // Retry connection after delay
+      setTimeout(() => {
+        this.establishConnection();
+      }, 2000);
+    }
+  }
+
+  private async saveHighlightDirectly(highlight: Highlight): Promise<void> {
+    return new Promise((resolve, reject) => {
+      try {
+        // Get existing highlights
+        chrome.storage.local.get(['highlights'], (result) => {
+          if (chrome.runtime.lastError) {
+            reject(new Error(chrome.runtime.lastError.message));
+            return;
+          }
+          
+          const existingHighlights = result.highlights || [];
+          const updatedHighlights = [highlight, ...existingHighlights];
+          
+          // Save updated highlights
+          chrome.storage.local.set({ highlights: updatedHighlights }, () => {
+            if (chrome.runtime.lastError) {
+              reject(new Error(chrome.runtime.lastError.message));
+            } else {
+              resolve();
+            }
+          });
+        });
+      } catch (error) {
+        reject(error);
+      }
+    });
   }
 
   private init() {
@@ -230,10 +282,13 @@ class HighlightTooltip {
   }
 
   private async saveHighlight() {
-    if (!this.currentSelection || !this.tooltip) return;
+    if (!this.currentSelection || !this.tooltip || this.isSaving) return;
 
     const selectedText = this.currentSelection.toString().trim();
     if (!selectedText) return;
+
+    // Set saving state to prevent multiple saves
+    this.isSaving = true;
 
     // Get context around selection
     const range = this.currentSelection.getRangeAt(0);
@@ -271,57 +326,84 @@ class HighlightTooltip {
       timestamp: new Date(now).toISOString(),
     };
 
-    // Show saving state
+    // Show saving state and disable button
     const saveButton = this.shadowRoot?.querySelector("button");
     if (saveButton) {
       saveButton.textContent = "Saving...";
       saveButton.style.background = "#10b981";
+      saveButton.disabled = true;
     }
 
+    // Clear selection immediately to prevent reappearing tooltip
+    window.getSelection()?.removeAllRanges();
+
     try {
-      const message: SaveHighlightMessage = {
-        type: "SAVE_HIGHLIGHT",
-        payload: highlight,
-      };
+      // Try service worker first, then fallback to direct storage
+      let saveSuccess = false;
+      
+      // Check if extension context is still valid
+      if (chrome.runtime?.id) {
+        try {
+          const message: SaveHighlightMessage = {
+            type: "SAVE_HIGHLIGHT",
+            payload: highlight,
+          };
 
-      await new Promise((resolve, reject) => {
-        chrome.runtime.sendMessage(message, (response) => {
-          if (chrome.runtime.lastError) {
-            reject(new Error(chrome.runtime.lastError.message));
-          } else if (response?.success) {
-            resolve(response);
-          } else {
-            reject(new Error(response?.error || "Failed to save highlight"));
-          }
-        });
-      });
-
-      // Show success state
-      if (saveButton) {
-        saveButton.textContent = "Saved ✓";
-        saveButton.style.background = "#10b981";
+          await new Promise((resolve, reject) => {
+            chrome.runtime.sendMessage(message, (response) => {
+              if (chrome.runtime.lastError) {
+                const errorMessage = chrome.runtime.lastError.message || "Unknown error";
+                console.log('Service worker message failed:', errorMessage);
+                reject(new Error(errorMessage));
+              } else if (response?.success) {
+                resolve(response);
+              } else {
+                reject(new Error(response?.error || "Failed to save highlight"));
+              }
+            });
+          });
+          
+          saveSuccess = true;
+          console.log('Highlight saved via service worker');
+        } catch (serviceWorkerError) {
+          console.log('Service worker save failed, trying direct storage fallback:', serviceWorkerError);
+          // Continue to fallback method
+        }
+      }
+      
+      // Fallback to direct chrome.storage if service worker failed
+      if (!saveSuccess) {
+        await this.saveHighlightDirectly(highlight);
+        console.log('Highlight saved via direct storage fallback');
       }
 
-      // Hide tooltip after brief delay
-      setTimeout(() => {
-        this.hideTooltip();
-      }, 1000);
+      // Reset saving state and hide tooltip immediately after successful save
+      this.isSaving = false;
+      this.hideTooltip();
     } catch (error) {
       console.error("Failed to save highlight:", error);
 
-      // Show error state
+      // Reset saving state
+      this.isSaving = false;
+
+      // Show appropriate error state
       if (saveButton) {
+        const errorMessage = error instanceof Error ? error.message : "Unknown error";
+        saveButton.disabled = false;
         saveButton.textContent = "Error";
         saveButton.style.background = "#ef4444";
+        
+        // Reset after delay for all errors since we have fallback mechanisms
+        setTimeout(() => {
+          if (saveButton) {
+            saveButton.textContent = "Save";
+            saveButton.style.background = "#fbbf24";
+            saveButton.style.cursor = "pointer";
+            saveButton.disabled = false;
+            saveButton.onclick = () => this.saveHighlight();
+          }
+        }, 2000);
       }
-
-      // Reset after delay
-      setTimeout(() => {
-        if (saveButton) {
-          saveButton.textContent = "Save";
-          saveButton.style.background = "#fbbf24";
-        }
-      }, 2000);
     }
   }
 

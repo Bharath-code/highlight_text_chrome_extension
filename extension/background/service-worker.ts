@@ -35,3 +35,58 @@ chrome.runtime.onInstalled.addListener((details: chrome.runtime.InstalledDetails
     console.log('Highlight Saver extension updated');
   }
 });
+
+// Extension startup handler
+chrome.runtime.onStartup.addListener(() => {
+  console.log('Highlight Saver extension started');
+});
+
+// Keep service worker alive with periodic pings
+let keepAliveInterval: number | null = null;
+
+function startKeepAlive() {
+  if (keepAliveInterval) {
+    clearInterval(keepAliveInterval);
+  }
+  
+  // Ping every 20 seconds to keep service worker alive
+  keepAliveInterval = setInterval(() => {
+    chrome.runtime.getPlatformInfo(() => {
+      if (chrome.runtime.lastError) {
+        console.log('Keep-alive ping failed:', chrome.runtime.lastError);
+      }
+    });
+  }, 20000);
+}
+
+// Start keep-alive on startup
+startKeepAlive();
+
+chrome.runtime.onConnect.addListener((port) => {
+  console.log('Port connected:', port.name);
+  
+  // Restart keep-alive when new connections are made
+  startKeepAlive();
+  
+  port.onDisconnect.addListener(() => {
+    console.log('Port disconnected:', port.name);
+  });
+});
+
+// Handle extension context invalidation gracefully
+self.addEventListener('unload', () => {
+  console.log('Service worker unloading');
+  if (keepAliveInterval) {
+    clearInterval(keepAliveInterval);
+  }
+});
+
+// Additional keep-alive using chrome.alarms API
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === 'keep-alive') {
+    console.log('Keep-alive alarm triggered');
+  }
+});
+
+// Create a keep-alive alarm
+chrome.alarms.create('keep-alive', { periodInMinutes: 1 });
